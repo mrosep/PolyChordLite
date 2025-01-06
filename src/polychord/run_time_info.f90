@@ -104,6 +104,12 @@ module run_time_module
         !> what to thin the posterior by
         real(dp) :: thin_posterior
 
+        ! New field to store logZ + live_logZ history for last n iterations
+        real(dp), allocatable, dimension(:) :: logZ_history
+
+        ! Index to keep track of current position in logZ_history array
+        integer :: logZ_history_index
+
     end type run_time_info
 
     contains
@@ -168,6 +174,13 @@ module run_time_module
         RTI%logZXp=settings%logzero
         RTI%logZp2=settings%logzero
         RTI%logZpXp=settings%logzero
+
+        ! Initial logZ_history array with a size of n = 2*nlive + 1000
+        allocate(RTI%logZ_history(settings%nlive * 2 + 1000))
+        RTI%logZ_history = settings%logzero  ! Initialize with logzero values
+
+        ! Initialize the index for logZ_history
+        RTI%logZ_history_index = 0
 
         ! All volumes set to 1
         RTI%logXp=0d0
@@ -294,6 +307,45 @@ module run_time_module
         end do
 
     end function update_evidence
+
+    !> This subroutine stores the current logZ + live_logZ value into history.
+    subroutine store_logZ_in_history(RTI, current_logZ)
+        implicit none
+        type(run_time_info), intent(inout) :: RTI
+        real(dp), intent(in) :: current_logZ
+
+        ! Increment the index in a circular fashion (from 0 to settings%nlive*5-1)
+        RTI%logZ_history_index = mod(RTI%logZ_history_index + 1, size(RTI%logZ_history))
+
+        ! Store the current value in the appropriate position
+        RTI%logZ_history(RTI%logZ_history_index + 1) = current_logZ
+
+    end subroutine store_logZ_in_history
+
+    logical function check_changes_within_threshold(RTI, threshold)
+        use iso_c_binding, only: c_double
+        implicit none
+        type(run_time_info), intent(in) :: RTI
+        real(c_double), intent(in) :: threshold
+        integer :: i
+        real(c_double) :: percent_change
+        logical :: all_changes_small
+
+        all_changes_small = .true.
+
+        ! Check percentage change for the last nlive*5 iterations
+        do i = 1, size(RTI%logZ_history) - 1
+            if (RTI%logZ_history(i) /= 0.0d0 .and. RTI%logZ_history(i+1) /= 0.0d0) then
+                percent_change = abs(RTI%logZ_history(i+1) - RTI%logZ_history(i)) / abs(RTI%logZ_history(i)) * 100.0
+                if (percent_change >= threshold) then
+                    all_changes_small = .false.
+                    exit
+                end if
+            end if
+        end do
+
+        check_changes_within_threshold = all_changes_small
+    end function check_changes_within_threshold
 
     !> This function takes the evidence info in cluster p and splits it into
     !! several clusters according to the cluster numbers ni.

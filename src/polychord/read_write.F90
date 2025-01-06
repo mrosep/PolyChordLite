@@ -253,7 +253,9 @@ module read_write_module
        ! write evidences
         call write_double(RTI%logZ,                  "=== global evidence -- log(<Z>) ===")                    
         call write_double(RTI%logZ2,                 "=== global evidence^2 -- log(<Z^2>) ===")                    
-        call write_double(RTI%thin_posterior,        "=== posterior thin factor ===")                    
+        call write_double(RTI%thin_posterior,        "=== posterior thin factor ===")
+        call write_doubles(RTI%logZ_history,         "=== logZ history ===")
+        call write_integer(RTI%logZ_history_index,    "=== logZ history index ===")        
         call write_doubles(RTI%logLp,                "=== local loglikelihood bounds ===")                    
         call write_doubles(RTI%logXp,                "=== local volume -- log(<X_p>) ===")                    
         call write_double(RTI%logX_last_update,      "=== last update volume ===")                    
@@ -433,6 +435,8 @@ module read_write_module
         call read_double(RTI%logZ,'-')
         call read_double(RTI%logZ2,'-')
         call read_double(RTI%thin_posterior,'-')
+        call read_doubles(RTI%logZ_history,'-',settings%nlive*2+1000)
+        call read_integer(RTI%logZ_history_index,'-')
         
         call read_doubles(RTI%logLp,'-',RTI%ncluster)
         call read_doubles(RTI%logXp,'-',RTI%ncluster)

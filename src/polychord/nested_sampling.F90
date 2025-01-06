@@ -513,16 +513,30 @@ module nested_sampling_module
     !> This function checks whether we've done enough to stop
     function more_samples_needed(settings,RTI)
         use settings_module,   only: program_settings
-        use run_time_module,   only: run_time_info,live_logZ
+        use run_time_module,   only: run_time_info,live_logZ,store_logZ_in_history,check_changes_within_threshold
+        use utils_module,      only: logincexp  ! Import the logincexp subroutine
         implicit none
 
         type(program_settings), intent(in) :: settings
         type(run_time_info), intent(inout) :: RTI
 
         logical :: more_samples_needed
+        real(8) :: current_logZ, threshold
 
         ! Set it to default to true
         more_samples_needed = .true.
+
+        ! Initialize current_logZ with RTI%logZ
+        current_logZ = RTI%logZ
+
+        ! Calculate current_logZ = log(Z + live_Z) in a numerically stable way
+        call logincexp(current_logZ, live_logZ(settings, RTI))  ! Directly use live_logZ function
+
+        ! Store the current log(Z + live_Z) in history for future comparisons
+        call store_logZ_in_history(RTI, current_logZ)  ! Store logZ from the beginning
+
+        ! Define threshold
+        threshold = 0.05d0
 
         ! If we've put a maximum number of iterations on the algorithm, then
         ! we'll stop if we've reached that number. 
@@ -532,11 +546,20 @@ module nested_sampling_module
             more_samples_needed = .false. 
         else if(settings%max_ndead>0 .and. RTI%ndead >= settings%max_ndead) then
             more_samples_needed = .false. 
+        
+        ! Uncomment the below lines to use the old termination condition 
+        !    ! If the evidence in the live points is less than precision_criterion %
+        !    ! of the total accumulated evidence, then stop.
+        !else if( settings%precision_criterion > 0 .and. live_logZ(settings,RTI) < log(settings%precision_criterion) + RTI%logZ )  then
+        !    more_samples_needed = .false.
 
-            ! If the evidence in the live points is less than precision_criterion %
-            ! of the total accumulated evidence, then stop.
-        else if( settings%precision_criterion > 0 .and. live_logZ(settings,RTI) < log(settings%precision_criterion) + RTI%logZ )  then
-            more_samples_needed = .false.
+        ! If RTI%ndead is greater than nlive*2+1000, we can compare with the value from nlive*2+1000 iterations ago
+        else if (RTI%ndead > size(RTI%logZ_history)) then
+
+            ! Check if all percentage changes are less than 0.05%
+            if (check_changes_within_threshold(RTI, threshold)) then
+                more_samples_needed = .false.
+            end if
         end if
 
 
